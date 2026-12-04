@@ -98,6 +98,18 @@ namespace IndexadorIA.Api.Controllers
             return File(System.IO.File.ReadAllBytes(ruta), "application/pdf");
         }
 
+        [HttpGet("{cdLoteFinal:int}/archivos/{cdArchivo:int}/paginas/{cdArchivoPagina:int}/jpg")]
+        public IActionResult ObtenerJpg(int cdLoteFinal, int cdArchivo, int cdArchivoPagina)
+        {
+            if (!PuedeOperarLote(cdLoteFinal)) return Forbid();
+            var pagina = _dal.ObtenerPaginas(cdArchivo).FirstOrDefault(p => p.CdArchivoPagina == cdArchivoPagina);
+            if (pagina == null) return NotFound(new { mensaje = "Pagina no encontrada" });
+
+            string rutaJpg = RutaJpgControl.Desde(ResolverRutaFisica(pagina.DsRutaPagina));
+            if (!System.IO.File.Exists(rutaJpg)) return NotFound(new { mensaje = "JPG no generado" });
+            return File(System.IO.File.ReadAllBytes(rutaJpg), "image/jpeg");
+        }
+
         [HttpGet("resultados/{cdResultado:int}/validacion-smp")]
         public IActionResult ObtenerValidacionSmp(int cdResultado)
         {

@@ -1,4 +1,4 @@
-using IndexadorIA.Datos;
+﻿using IndexadorIA.Datos;
 using IndexadorIA.Entidades;
 using IndexadorIA.Negocio;
 using IndexadorIA.Negocio.Api;
@@ -576,7 +576,7 @@ namespace IndexadorIA.Pantallas.PlanosGCBA
                 byte[] bytes = _apiCliente!.ObtenerPdfAsync(cdLote, cdArchivoPagina)
                     .GetAwaiter().GetResult();
 
-                string rutaTemporal = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.pdf");
+                string rutaTemporal = IndexadorIA.Negocio.Api.TempRemoto.NuevaRuta($"{Guid.NewGuid():N}.pdf");
                 File.WriteAllBytes(rutaTemporal, bytes);
 
                 var psi = new System.Diagnostics.ProcessStartInfo(rutaTemporal)

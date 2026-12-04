@@ -1,4 +1,4 @@
-using IndexadorIA.Negocio;
+﻿using IndexadorIA.Negocio;
 using IndexadorIA.Negocio.Api;
 using IndexadorIA.Pantallas.Configuracion;
 using IndexadorIA.Pantallas.FinalizacionPlanos;
@@ -126,6 +126,8 @@ namespace IndexadorIA.Pantallas
             menuCrearLotesFinal.Visible = esAdmin && !SesionApi.ModoRemoto;
             menuMonitorLotesFinales.Visible = esAdmin;
             menuControlFinal.Visible = esAdmin || esDataEntry;
+            menuProduccionUsuarioFinal.Visible = esAdmin && !SesionApi.ModoRemoto;
+            menuConvertirPdfJpg.Visible = esAdmin && !SesionApi.ModoRemoto;
 
             // "Planos para enviar" solo debe estar disponible para usuarios con rol ADMIN.
             menuPlanosParaEnviar.Visible = esAdmin;
@@ -207,6 +209,16 @@ namespace IndexadorIA.Pantallas
         private void menuMonitorLotes_Click(object sender, EventArgs e)
         {
             AbrirFormularioEnPanel(new PlanosGCBA.FrmMonitorLotes());
+        }
+
+        private void menuConvertirPdfJpg_Click(object sender, EventArgs e)
+        {
+            AbrirFormularioEnPanel(new FrmConvertirPdfJpg());
+        }
+
+        private void menuProduccionUsuarioFinal_Click(object sender, EventArgs e)
+        {
+            AbrirFormularioEnPanel(new FrmProduccionUsuarioFinal());
         }
 
         private void menuMonitorAuditoria_Click(object sender, EventArgs e)

@@ -1,4 +1,4 @@
-namespace IndexadorIA.Pantallas
+﻿namespace IndexadorIA.Pantallas
 {
     partial class FrmPrincipal
     {
@@ -36,6 +36,8 @@ namespace IndexadorIA.Pantallas
             menuCrearLotesFinal = new ToolStripMenuItem();
             menuControlFinal = new ToolStripMenuItem();
             menuMonitorLotesFinales = new ToolStripMenuItem();
+            menuProduccionUsuarioFinal = new ToolStripMenuItem();
+            menuConvertirPdfJpg = new ToolStripMenuItem();
             menuConsultas = new ToolStripMenuItem();
             menuPlanos = new ToolStripMenuItem();
             menuReportes = new ToolStripMenuItem();
@@ -212,7 +214,7 @@ namespace IndexadorIA.Pantallas
             // 
             // menuFinalizacionPlanos
             // 
-            menuFinalizacionPlanos.DropDownItems.AddRange(new ToolStripItem[] { menuValidadorApiSmp, menuCrearLotesFinal, menuControlFinal, menuMonitorLotesFinales });
+            menuFinalizacionPlanos.DropDownItems.AddRange(new ToolStripItem[] { menuValidadorApiSmp, menuCrearLotesFinal, menuControlFinal, menuMonitorLotesFinales, menuProduccionUsuarioFinal, menuConvertirPdfJpg });
             menuFinalizacionPlanos.Font = new Font("Segoe UI", 10F);
             menuFinalizacionPlanos.ForeColor = Color.White;
             menuFinalizacionPlanos.Name = "menuFinalizacionPlanos";
@@ -254,6 +256,24 @@ namespace IndexadorIA.Pantallas
             menuMonitorLotesFinales.Size = new Size(229, 24);
             menuMonitorLotesFinales.Text = "Monitor de Lotes Finales";
             menuMonitorLotesFinales.Click += menuMonitorLotesFinales_Click;
+            // 
+            // menuProduccionUsuarioFinal
+            // 
+            menuProduccionUsuarioFinal.BackColor = Color.FromArgb(45, 45, 48);
+            menuProduccionUsuarioFinal.ForeColor = Color.White;
+            menuProduccionUsuarioFinal.Name = "menuProduccionUsuarioFinal";
+            menuProduccionUsuarioFinal.Size = new Size(229, 24);
+            menuProduccionUsuarioFinal.Text = "Producción Usuario Final";
+            menuProduccionUsuarioFinal.Click += menuProduccionUsuarioFinal_Click;
+            // 
+            // menuConvertirPdfJpg
+            // 
+            menuConvertirPdfJpg.BackColor = Color.FromArgb(45, 45, 48);
+            menuConvertirPdfJpg.ForeColor = Color.White;
+            menuConvertirPdfJpg.Name = "menuConvertirPdfJpg";
+            menuConvertirPdfJpg.Size = new Size(229, 24);
+            menuConvertirPdfJpg.Text = "Convertir PDF a JPG";
+            menuConvertirPdfJpg.Click += menuConvertirPdfJpg_Click;
             // 
             // menuConsultas
             // 
@@ -470,7 +490,7 @@ namespace IndexadorIA.Pantallas
             Margin = new Padding(3, 2, 3, 2);
             Name = "FrmPrincipal";
             StartPosition = FormStartPosition.CenterScreen;
-            Text = "IndexadorIA - Sistema de Indexación con IA (v20261127)";
+            Text = "IndexadorIA - Sistema de Indexación con IA (v20261204)";
             WindowState = FormWindowState.Maximized;
             FormClosing += FrmPrincipal_FormClosing;
             Load += FrmPrincipal_Load;
@@ -503,6 +523,8 @@ namespace IndexadorIA.Pantallas
         private ToolStripMenuItem menuValidadorApiSmp;
         private ToolStripMenuItem menuCrearLotesFinal;
         private ToolStripMenuItem menuMonitorLotesFinales;
+        private ToolStripMenuItem menuProduccionUsuarioFinal;
+        private ToolStripMenuItem menuConvertirPdfJpg;
         private ToolStripMenuItem menuControlFinal;
         private ToolStripMenuItem menuConsultas;
         private ToolStripMenuItem menuPlanos;

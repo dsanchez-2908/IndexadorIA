@@ -1,4 +1,4 @@
-using IndexadorIA.Pantallas;
+﻿using IndexadorIA.Pantallas;
 
 namespace IndexadorIA
 {
@@ -13,6 +13,8 @@ namespace IndexadorIA
             // To customize application configuration such as set high DPI settings or default font,
             // see https://aka.ms/applicationconfiguration.
             ApplicationConfiguration.Initialize();
+            IndexadorIA.Negocio.Api.TempRemoto.Limpiar(TimeSpan.FromHours(1));
+            Application.ApplicationExit += (_, _) => IndexadorIA.Negocio.Api.TempRemoto.Limpiar();
             Application.Run(new FrmLogin());
         }
     }

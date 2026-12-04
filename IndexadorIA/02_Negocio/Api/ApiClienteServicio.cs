@@ -269,6 +269,17 @@ namespace IndexadorIA.Negocio.Api
             return await respuesta.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
         }
 
+        /// <summary>JPG liviano de la pagina; null si todavia no fue generado (404).</summary>
+        public async Task<byte[]?> ObtenerJpgPaginaFinalAsync(int cdLoteFinal, int cdArchivo, int cdArchivoPagina)
+        {
+            AplicarToken();
+            HttpResponseMessage respuesta = await _httpClient.GetAsync($"api/lotes-finales/{cdLoteFinal}/archivos/{cdArchivo}/paginas/{cdArchivoPagina}/jpg").ConfigureAwait(false);
+            if (respuesta.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+            if (!respuesta.IsSuccessStatusCode)
+                throw new ApiException(await ObtenerMensajeErrorAsync(respuesta).ConfigureAwait(false));
+            return await respuesta.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+        }
+
         public async Task<SmpValidacion?> ObtenerValidacionSmpFinalAsync(int cdResultado)
         {
             AplicarToken();

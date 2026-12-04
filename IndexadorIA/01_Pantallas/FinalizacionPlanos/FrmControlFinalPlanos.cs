@@ -41,6 +41,12 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
         private readonly Button btnZoomMenos = new() { Text = "-" };
         private readonly Button btnZoomAjustar = new() { Text = "Ajustar" };
         private readonly Button btnZoom100 = new() { Text = "100%" };
+        private readonly Button btnAbrirPdf = new() { Text = "Abrir PDF original" };
+        private readonly Button btnVerPagina = new() { Text = "Ver pagina" };
+        private readonly Button btnCopiarSmp = new() { Text = "Copiar SMP" };
+        private readonly Label lblTipoImagen = new() { AutoSize = true, Padding = new Padding(8, 7, 0, 0), ForeColor = Color.Gold };
+        private readonly bool _sinImagenes;
+        private HashSet<PaginaFinalDto> _repetidas = new();
         private readonly Label lblZoom = new() { AutoSize = true, Padding = new Padding(8, 7, 0, 0), ForeColor = Color.Gainsboro };
         private readonly Panel panelGrilla = new() { Dock = DockStyle.Top, Height = 150 };
         private readonly TextBox txtApiMensaje = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Height = 90 };
@@ -62,10 +68,11 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
         private readonly Label lblApiEstado = new() { Dock = DockStyle.Top, AutoSize = false, Height = 60, ForeColor = Color.Gainsboro };
         private readonly DataGridView dgvApi = new() { Dock = DockStyle.Fill };
 
-        public FrmControlFinalPlanos(LoteFinalDto lote, ArchivoLoteFinalDto archivo)
+        public FrmControlFinalPlanos(LoteFinalDto lote, ArchivoLoteFinalDto archivo, bool abrirSinImagenes = false)
         {
             _lote = lote;
             _archivo = archivo;
+            _sinImagenes = abrirSinImagenes;
 
             string carpeta = Path.GetDirectoryName(archivo.DsRutaCompleta) ?? archivo.DsRutaCompleta;
             Text = $"Control Final â€“ {archivo.DsNombreArchivo} ({carpeta}{Path.DirectorySeparatorChar})";
@@ -83,7 +90,7 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
 
         private void ConstruirInterfaz()
         {
-            foreach (var b in new[] { btnGuardar, btnExpedienteMadre, btnSmpDireccionApi, btnNoEsPlano, btnCopiarHermanos, btnCopiarDirecciones, btnUnificar, btnZoomMas, btnZoomMenos, btnZoomAjustar, btnZoom100 })
+            foreach (var b in new[] { btnGuardar, btnExpedienteMadre, btnSmpDireccionApi, btnNoEsPlano, btnCopiarHermanos, btnCopiarDirecciones, btnUnificar, btnZoomMas, btnZoomMenos, btnZoomAjustar, btnZoom100, btnAbrirPdf, btnVerPagina, btnCopiarSmp })
                 EstiloOscuro.Boton(b);            EstiloOscuro.Boton(btnActualizarSmp, Color.FromArgb(170, 110, 20));
             EstiloOscuro.Boton(btnFinalizar, EstiloOscuro.Verde);
             EstiloOscuro.Boton(btnCerrar, EstiloOscuro.Rojo);
@@ -159,6 +166,13 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             editor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             editor.Controls.Add(btnNoEsPlano, 0, editor.RowCount - 1);
             editor.SetColumnSpan(btnNoEsPlano, 2);
+            btnCopiarSmp.Dock = DockStyle.Fill;
+            btnCopiarSmp.AutoSize = false;
+            btnCopiarSmp.Height = 32;
+            editor.RowCount++;
+            editor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            editor.Controls.Add(btnCopiarSmp, 0, editor.RowCount - 1);
+            editor.SetColumnSpan(btnCopiarSmp, 2);
             btnCopiarHermanos.Dock = DockStyle.Fill;
             btnCopiarHermanos.AutoSize = false;
             btnCopiarHermanos.Height = 32;
@@ -177,7 +191,8 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             var gbEditor = Grupo("Datos de la pagina (editable)", editor);
 
             var barraZoom = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, BackColor = EstiloOscuro.Fondo };
-            barraZoom.Controls.AddRange(new Control[] { btnZoomMenos, btnZoomMas, btnZoomAjustar, btnZoom100, lblZoom });
+            barraZoom.Controls.AddRange(new Control[] { btnZoomMenos, btnZoomMas, btnZoomAjustar, btnZoom100, btnAbrirPdf, btnVerPagina, lblZoom, lblTipoImagen });
+            btnVerPagina.Visible = _sinImagenes;
             var panelVisor = new Panel { Dock = DockStyle.Fill };
             panelVisor.Controls.Add(picVisor);
             panelVisor.Controls.Add(barraZoom);
@@ -266,6 +281,18 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             btnZoomMenos.Click += (_, _) => picVisor.Alejar();
             btnZoomAjustar.Click += (_, _) => picVisor.AjustarAVentana();
             btnZoom100.Click += (_, _) => picVisor.Zoom100();
+            btnAbrirPdf.Click += (_, _) => AbrirPdfExterno();
+            btnVerPagina.Click += (_, _) => { if (Actual != null) MostrarPdf(Actual); };
+            btnCopiarSmp.Click += (_, _) => CopiarSmp();
+            dgv.CellFormatting += (_, e) =>
+            {
+                if (e.RowIndex < 0 || e.RowIndex >= _paginas.Count) return;
+                if (!dgv.Rows[e.RowIndex].Selected && _repetidas.Contains(_paginas[e.RowIndex]))
+                {
+                    e.CellStyle!.BackColor = Color.Yellow;
+                    e.CellStyle.ForeColor = Color.Black;
+                }
+            };
             picVisor.ZoomCambiado += (_, _) => lblZoom.Text = $"Zoom: {picVisor.ZoomPorcentaje}%";
             Resize += (_, _) => AjustarAlturaGrilla();
             btnGuardar.Click += (_, _) => GuardarActual();
@@ -287,11 +314,36 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
         private static void Remoto(Func<IndexadorIA.Negocio.Api.ApiClienteServicio, Task> f) =>
             Task.Run(() => f(new IndexadorIA.Negocio.Api.ApiClienteServicio())).GetAwaiter().GetResult();
 
+        private Bitmap? ObtenerBitmapJpg(PaginaFinalDto p)
+        {
+            try
+            {
+                byte[]? bytes = null;
+                if (SesionApi.ModoRemoto)
+                {
+                    bytes = Remoto(a => a.ObtenerJpgPaginaFinalAsync(_lote.CdLoteFinal, _archivo.CdArchivo, p.CdArchivoPagina));
+                }
+                else if (!string.IsNullOrWhiteSpace(p.DsRutaPagina))
+                {
+                    string rutaJpg = RutaJpgControl.Desde(p.DsRutaPagina);
+                    if (File.Exists(rutaJpg)) bytes = File.ReadAllBytes(rutaJpg);
+                }
+                if (bytes == null || bytes.Length == 0) return null;
+                using var ms = new MemoryStream(bytes);
+                using var img = Image.FromStream(ms);
+                return new Bitmap(img);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         private string ObtenerRutaPdfLocal(PaginaFinalDto p)
         {
             if (!SesionApi.ModoRemoto) return p.DsRutaPagina;
             byte[] bytes = Remoto(a => a.ObtenerPdfPaginaFinalAsync(_lote.CdLoteFinal, _archivo.CdArchivo, p.CdArchivoPagina));
-            string ruta = Path.Combine(Path.GetTempPath(), $"IndexadorIA_final_{p.CdArchivoPagina}.pdf");
+            string ruta = TempRemoto.NuevaRuta($"IndexadorIA_final_{p.CdArchivoPagina}.pdf");
             File.WriteAllBytes(ruta, bytes);
             return ruta;
         }
@@ -335,6 +387,7 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
                             ? Remoto(a => a.ObtenerPaginasFinalAsync(_lote.CdLoteFinal, _archivo.CdArchivo))
                             : _dal.ObtenerPaginas(_archivo.CdArchivo));
             dgv.DataSource = _paginas;
+            RecalcularRepetidas();
             ActualizarInfo();
             AjustarAlturaGrilla();
             if (_paginas.Count == 0)
@@ -429,7 +482,17 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             }
 
             ActualizarBotonHermanos();
-            MostrarPdf(p);
+            if (_sinImagenes)
+            {
+                picVisor.Imagen = null;
+                _bitmap?.Dispose();
+                _bitmap = null;
+                lblTipoImagen.Text = "Imagen: no cargada";
+            }
+            else
+            {
+                MostrarPdf(p);
+            }
             MostrarApi(p.CdResultado);
         }
 
@@ -503,8 +566,50 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
         private void Modificar(PaginaFinalDto p)
         {
             p.Modificado = true;
-            int idx = _paginas.IndexOf(p);
-            if (idx >= 0) dgv.InvalidateRow(idx);
+            RecalcularRepetidas();
+            dgv.Invalidate();
+        }
+
+        private void RecalcularRepetidas()
+        {
+            string K(PaginaFinalDto p) => string.Join("|", p.CdCategoriaPlano, p.CdTipoPlano, Norm(p.DsSeccion), Norm(p.DsManzana), Norm(p.DsParcela), Norm(p.DsNumeroPlano));
+            _repetidas = _paginas.GroupBy(K).Where(g => g.Count() > 1).SelectMany(g => g).ToHashSet();
+        }
+
+        private void CopiarSmp()
+        {
+            var p = Actual;
+            if (p == null) return;
+            var h = _paginas.FirstOrDefault(x => x != p && !string.IsNullOrWhiteSpace(x.DsSeccion) && !string.IsNullOrWhiteSpace(x.DsManzana) && !string.IsNullOrWhiteSpace(x.DsParcela));
+            if (h == null)
+            {
+                MessageBox.Show("No hay otra pagina con seccion, manzana y parcela para copiar.", "Atencion", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            const string marca = "[SMP COPIADO]";
+            p.DsSeccion = h.DsSeccion;
+            p.DsManzana = h.DsManzana;
+            p.DsParcela = h.DsParcela;
+            p.CdEstadoControl = 2;
+            p.DsEstadoControl = _estados.FirstOrDefault(s => s.Codigo == 2)?.Descripcion ?? p.DsEstadoControl;
+            string obs = (p.DsObservaciones ?? string.Empty).Trim();
+            if (!obs.Contains(marca)) p.DsObservaciones = obs.Length == 0 ? marca : obs + " " + marca;
+
+            _cargando = true;
+            try
+            {
+                txtSeccion.Text = p.DsSeccion;
+                txtManzana.Text = p.DsManzana;
+                txtParcela.Text = p.DsParcela;
+                txtObservaciones.Text = p.DsObservaciones;
+                cboEstado.SelectedItem = _estados.FirstOrDefault(s => s.Codigo == 2);
+            }
+            finally
+            {
+                _cargando = false;
+            }
+            Modificar(p);
+            ActualizarBotonHermanos();
         }
 
         private void MostrarPdf(PaginaFinalDto pag)
@@ -514,10 +619,19 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             _bitmap = null;
             try
             {
+                var bmpJpg = ObtenerBitmapJpg(pag);
+                if (bmpJpg != null)
+                {
+                    _bitmap = bmpJpg;
+                    picVisor.Imagen = _bitmap;
+                    lblTipoImagen.Text = "Imagen: JPG";
+                    return;
+                }
                 string ruta = ObtenerRutaPdfLocal(pag);
                 if (string.IsNullOrWhiteSpace(ruta) || !File.Exists(ruta)) return;
                 _bitmap = ProcesamientoImagenes.ConvertirPDFaBitmap(ruta, 200);
                 picVisor.Imagen = _bitmap;
+                lblTipoImagen.Text = "Imagen: PDF";
             }
             catch (Exception ex)
             {

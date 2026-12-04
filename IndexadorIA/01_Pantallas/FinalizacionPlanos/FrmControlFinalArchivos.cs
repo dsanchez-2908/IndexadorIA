@@ -13,6 +13,7 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
         private readonly Button btnVer = new() { Text = "Ver" };
         private readonly Button btnCerrar = new() { Text = "Cerrar" };
         private readonly CheckBox chkSoloPendientes = new() { Text = "Solo pendientes", Checked = true, AutoSize = true, Padding = new Padding(10, 6, 0, 0) };
+        private readonly CheckBox chkSinImagenes = new() { Text = "Abrir sin cargar imágenes", AutoSize = true, Padding = new Padding(10, 6, 0, 0), ForeColor = Color.White };
         private List<ArchivoLoteFinalDto> _todos = new();
 
         public FrmControlFinalArchivos(LoteFinalDto lote)
@@ -37,7 +38,7 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             EstiloOscuro.Boton(btnCerrar, EstiloOscuro.Rojo);
             chkSoloPendientes.ForeColor = Color.White;
             var barra = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(8), BackColor = EstiloOscuro.Fondo };
-            barra.Controls.AddRange(new Control[] { btnVer, chkSoloPendientes, btnCerrar });
+            barra.Controls.AddRange(new Control[] { btnVer, chkSoloPendientes, chkSinImagenes, btnCerrar });
 
             Controls.Add(dgv);
             Controls.Add(barra);
@@ -84,7 +85,7 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
                 MessageBox.Show("El archivo no esta pendiente de control.", "Atencion", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            using var frm = new FrmControlFinalPlanos(_lote, archivo);
+            using var frm = new FrmControlFinalPlanos(_lote, archivo, chkSinImagenes.Checked);
             frm.ShowDialog(this);
             Cargar();
         }
