@@ -24,6 +24,27 @@ namespace IndexadorIA.Negocio
             var buffer = new List<SmpPendiente>(TamanoLoteLocal);
             int total = 0;
 
+            // Prioridad maxima: registros ya guardados en la BD con nuHttpStatus <> 200
+            foreach (var p in dal.ObtenerNoExitosos())
+            {
+                ct.ThrowIfCancellationRequested();
+                buffer.Add(p);
+                if (buffer.Count >= TamanoLoteLocal)
+                {
+                    _local.IncorporarReproceso(buffer);
+                    total += buffer.Count;
+                    buffer.Clear();
+                    progreso?.Report($"Descargados {total:N0} registros (reproceso HTTP <> 200)...");
+                }
+            }
+            if (buffer.Count > 0)
+            {
+                _local.IncorporarReproceso(buffer);
+                total += buffer.Count;
+                buffer.Clear();
+            }
+            total += _local.ReiniciarNoExitosos();
+
             foreach (var p in dal.ObtenerPendientes())
             {
                 ct.ThrowIfCancellationRequested();
@@ -62,6 +83,12 @@ namespace IndexadorIA.Negocio
                     try
                     {
                         var resultado = await cliente.ConsultarAsync(p, ct);
+                        if (resultado.NuHttpStatus != 200)
+                        {
+                            throw new InvalidOperationException(
+                                $"La API devolvio HTTP {resultado.NuHttpStatus} para el SMP {p.DsSmp}. " +
+                                "Se detuvo el proceso; el registro queda pendiente y no se guarda. Verifique la disponibilidad de la API y reintente.");
+                        }
                         _local.GuardarResultado(resultado);
                         procesados++;
                         fallas = 0;

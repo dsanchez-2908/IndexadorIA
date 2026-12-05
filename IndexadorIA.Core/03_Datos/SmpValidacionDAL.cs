@@ -46,14 +46,49 @@ WHERE v.cdResultado IS NULL
             }
         }
 
+        /// <summary>
+        /// Registros ya guardados en TD_SMP_VALIDACION cuyo nuHttpStatus es distinto de 200 (ej. 500 por API caida).
+        /// Se reprocesan con maxima prioridad. Lectura en streaming.
+        /// </summary>
+        public IEnumerable<SmpPendiente> ObtenerNoExitosos()
+        {
+            using var conexion = new SqlConnection(_cadenaConexion);
+            conexion.Open();
+            using var cmd = new SqlCommand(@"
+SELECT r.cdResultado, r.cdLote, r.cdArchivoPagina, r.dsSeccion, r.dsManzana, r.dsParcela
+FROM TD_SMP_VALIDACION v
+INNER JOIN TD_001_RESULTADO_IA r ON r.cdResultado = v.cdResultado
+WHERE v.nuHttpStatus IS NOT NULL AND v.nuHttpStatus <> 200", conexion)
+            { CommandTimeout = 0 };
+
+            using var rd = cmd.ExecuteReader();
+            while (rd.Read())
+            {
+                yield return new SmpPendiente
+                {
+                    CdResultado = rd.GetInt32(0),
+                    CdLote = rd.IsDBNull(1) ? null : rd.GetInt32(1),
+                    CdArchivoPagina = rd.IsDBNull(2) ? null : rd.GetInt32(2),
+                    DsSeccion = rd.IsDBNull(3) ? null : rd.GetString(3),
+                    DsManzana = rd.IsDBNull(4) ? null : rd.GetString(4),
+                    DsParcela = rd.IsDBNull(5) ? null : rd.GetString(5)
+                };
+            }
+        }
+
         /// <summary>Guarda (upsert por cdResultado) un lote de validaciones con sus parcelas en una transaccion.</summary>
         public void Guardar(IEnumerable<SmpValidacion> validaciones)
         {
+            var lista = validaciones.ToList();
+            var invalido = lista.FirstOrDefault(v => v.NuHttpStatus.HasValue && v.NuHttpStatus.Value != 200);
+            if (invalido != null)
+                throw new InvalidOperationException($"No se guarda en TD_SMP_VALIDACION un resultado con nuHttpStatus={invalido.NuHttpStatus} (cdResultado {invalido.CdResultado}). Solo se admite 200.");
+
             using var conexion = new SqlConnection(_cadenaConexion);
             conexion.Open();
             using var tx = conexion.BeginTransaction();
 
-            foreach (var v in validaciones)
+            foreach (var v in lista)
             {
                 int cdValidacion;
                 using (var cmd = new SqlCommand(@"

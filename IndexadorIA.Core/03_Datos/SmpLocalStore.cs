@@ -54,6 +54,80 @@ CREATE TABLE IF NOT EXISTS SMP_COLA (
 );
 CREATE INDEX IF NOT EXISTS IX_SMP_COLA_estado ON SMP_COLA (dsEstado, snSincronizado);";
             cmd.ExecuteNonQuery();
+
+            bool tienePrioridad = false;
+            using (var info = c.CreateCommand())
+            {
+                info.CommandText = "PRAGMA table_info(SMP_COLA)";
+                using var rdInfo = info.ExecuteReader();
+                while (rdInfo.Read())
+                {
+                    if (string.Equals(rdInfo.GetString(1), "nuPrioridad", StringComparison.OrdinalIgnoreCase)) tienePrioridad = true;
+                }
+            }
+            if (!tienePrioridad)
+            {
+                using var alter = c.CreateCommand();
+                alter.CommandText = "ALTER TABLE SMP_COLA ADD COLUMN nuPrioridad INTEGER NOT NULL DEFAULT 0";
+                alter.ExecuteNonQuery();
+            }
+        }
+
+        /// <summary>
+        /// Reprocesa registros cuya validacion en la BD no tiene HTTP 200: se reinician como pendientes
+        /// (u omitidos si no tienen SMP valido) con prioridad maxima, pisando cualquier resultado local.
+        /// </summary>
+        public void IncorporarReproceso(IEnumerable<SmpPendiente> registros)
+        {
+            using var c = Abrir();
+            using var tx = c.BeginTransaction();
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = @"
+INSERT INTO SMP_COLA (cdResultado, cdLote, cdArchivoPagina, dsSeccion, dsManzana, dsParcela, dsSmp, dsEstado, dsMotivoOmision, snSincronizado, nuPrioridad)
+VALUES ($r, $l, $a, $s, $m, $p, $smp, $e, $mo, 0, 1)
+ON CONFLICT(cdResultado) DO UPDATE SET
+    cdLote = excluded.cdLote, cdArchivoPagina = excluded.cdArchivoPagina,
+    dsSeccion = excluded.dsSeccion, dsManzana = excluded.dsManzana, dsParcela = excluded.dsParcela,
+    dsSmp = excluded.dsSmp, dsEstado = excluded.dsEstado, dsMotivoOmision = excluded.dsMotivoOmision,
+    dsMensaje = NULL, nuHttpStatus = NULL, dsJson = NULL, feConsulta = NULL, snSincronizado = 0, nuPrioridad = 1";
+            var pr = cmd.Parameters.Add("$r", SqliteType.Integer);
+            var pl = cmd.Parameters.Add("$l", SqliteType.Integer);
+            var pa = cmd.Parameters.Add("$a", SqliteType.Integer);
+            var ps = cmd.Parameters.Add("$s", SqliteType.Text);
+            var pm = cmd.Parameters.Add("$m", SqliteType.Text);
+            var pp = cmd.Parameters.Add("$p", SqliteType.Text);
+            var psmp = cmd.Parameters.Add("$smp", SqliteType.Text);
+            var pe = cmd.Parameters.Add("$e", SqliteType.Text);
+            var pmo = cmd.Parameters.Add("$mo", SqliteType.Text);
+
+            foreach (var x in registros)
+            {
+                SmpHelper.Evaluar(x);
+                pr.Value = x.CdResultado;
+                pl.Value = (object?)x.CdLote ?? DBNull.Value;
+                pa.Value = (object?)x.CdArchivoPagina ?? DBNull.Value;
+                ps.Value = (object?)x.DsSeccion ?? DBNull.Value;
+                pm.Value = (object?)x.DsManzana ?? DBNull.Value;
+                pp.Value = (object?)x.DsParcela ?? DBNull.Value;
+                psmp.Value = (object?)x.DsSmp ?? DBNull.Value;
+                pe.Value = x.DsSmp == null ? SmpEstado.Omitido : SmpEstado.Pendiente;
+                pmo.Value = (object?)x.DsMotivoOmision ?? DBNull.Value;
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
+        }
+
+        /// <summary>Reinicia como pendientes (prioridad maxima) los resultados locales con HTTP distinto de 200 aun no sincronizados.</summary>
+        public int ReiniciarNoExitosos()
+        {
+            using var c = Abrir();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = $@"UPDATE SMP_COLA SET dsEstado = '{SmpEstado.Pendiente}', dsMensaje = NULL, nuHttpStatus = NULL,
+                                    dsJson = NULL, feConsulta = NULL, snSincronizado = 0, nuPrioridad = 1
+                                 WHERE dsEstado NOT IN ('{SmpEstado.Pendiente}', '{SmpEstado.Omitido}')
+                                   AND nuHttpStatus IS NOT NULL AND nuHttpStatus <> 200";
+            return cmd.ExecuteNonQuery();
         }
 
         /// <summary>
@@ -111,7 +185,7 @@ WHERE IFNULL(SMP_COLA.dsSeccion,'') <> IFNULL(excluded.dsSeccion,'')
             var lista = new List<SmpPendiente>();
             using var c = Abrir();
             using var cmd = c.CreateCommand();
-            cmd.CommandText = $"SELECT cdResultado, cdLote, cdArchivoPagina, dsSeccion, dsManzana, dsParcela, dsSmp FROM SMP_COLA WHERE dsEstado = '{SmpEstado.Pendiente}' ORDER BY cdResultado LIMIT $max";
+            cmd.CommandText = $"SELECT cdResultado, cdLote, cdArchivoPagina, dsSeccion, dsManzana, dsParcela, dsSmp FROM SMP_COLA WHERE dsEstado = '{SmpEstado.Pendiente}' ORDER BY nuPrioridad DESC, cdResultado LIMIT $max";
             cmd.Parameters.AddWithValue("$max", max);
             using var rd = cmd.ExecuteReader();
             while (rd.Read())
@@ -154,7 +228,8 @@ WHERE IFNULL(SMP_COLA.dsSeccion,'') <> IFNULL(excluded.dsSeccion,'')
             cmd.CommandText = $@"SELECT cdResultado, cdLote, cdArchivoPagina, dsSeccion, dsManzana, dsParcela, dsSmp,
                                         dsEstado, dsMensaje, dsMotivoOmision, nuHttpStatus, dsJson, feConsulta
                                  FROM SMP_COLA WHERE snSincronizado = 0 AND dsEstado <> '{SmpEstado.Pendiente}'
-                                 ORDER BY cdResultado LIMIT $max";
+                                                                    AND (dsEstado = '{SmpEstado.Omitido}' OR nuHttpStatus = 200)
+                                                                  ORDER BY cdResultado LIMIT $max";
             cmd.Parameters.AddWithValue("$max", max);
             using var rd = cmd.ExecuteReader();
             while (rd.Read())
