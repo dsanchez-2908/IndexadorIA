@@ -159,7 +159,7 @@ ORDER BY l.cdLoteFinal";
             const string sql = @"
 SELECT o.cdArchivo, o.dsNombreArchivo, o.dsRutaCompleta, la.cdEstado,
        (SELECT COUNT(*) FROM TD_ARCHIVOS_PAGINAS p WHERE p.cdArchivoOriginal = o.cdArchivo),
-       (SELECT COUNT(*) FROM TD_ARCHIVOS_PAGINAS p JOIN TD_LOTE_FINAL_PAGINAS f ON f.cdArchivoPagina = p.cdArchivoPagina
+       (SELECT COUNT(DISTINCT p.cdArchivoPagina) FROM TD_ARCHIVOS_PAGINAS p JOIN TD_LOTE_FINAL_PAGINAS f ON f.cdArchivoPagina = p.cdArchivoPagina
          WHERE p.cdArchivoOriginal = o.cdArchivo)
 FROM TD_LOTE_FINAL_ARCHIVOS la
 JOIN TD_ARCHIVOS_ORIGINAL o ON o.cdArchivo = la.cdArchivoOriginal
@@ -338,11 +338,19 @@ FROM TD_SMP_VALIDACION_PARCELA WHERE cdValidacion = @v", cn))
         public void RegistrarFinalizacion(int cdLoteFinal, int cdArchivoOriginal, IEnumerable<int> cdPaginas,
             string nombreFinal, string rutaFinal, bool ilegible, int cdUsuario)
         {
+            RegistrarFinalizacion(cdLoteFinal, cdArchivoOriginal,
+                cdPaginas.Select(p => (p, nombreFinal, rutaFinal)).ToList(), ilegible, cdUsuario);
+        }
+
+        /// <summary>Registra una fila por cada salida generada (una misma pagina puede tener varias: parcelas multiples).</summary>
+        public void RegistrarFinalizacion(int cdLoteFinal, int cdArchivoOriginal,
+            IReadOnlyList<(int CdPagina, string Nombre, string Ruta)> salidas, bool ilegible, int cdUsuario)
+        {
             using var cn = new SqlConnection(_cadenaConexion);
             cn.Open();
             using var tx = cn.BeginTransaction();
 
-            foreach (int pag in cdPaginas)
+            foreach (var (pag, nombreFinal, rutaFinal) in salidas)
             {
                 using var ins = new SqlCommand(@"
 INSERT INTO TD_LOTE_FINAL_PAGINAS (cdLoteFinal, cdArchivoPagina, dsNombreArchivoFinal, dsRutaArchivoFinal, snIlegible, cdUsuario)

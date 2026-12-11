@@ -31,19 +31,39 @@ namespace IndexadorIA.Negocio
                 buffer.Add(p);
                 if (buffer.Count >= TamanoLoteLocal)
                 {
-                    _local.IncorporarReproceso(buffer);
+                    _local.IncorporarReproceso(buffer, 2);
                     total += buffer.Count;
                     buffer.Clear();
-                    progreso?.Report($"Descargados {total:N0} registros (reproceso HTTP <> 200)...");
+                    progreso?.Report(string.Format("Descargados {0:N0} registros (reproceso HTTP no exitoso)...", total));
                 }
             }
             if (buffer.Count > 0)
             {
-                _local.IncorporarReproceso(buffer);
+                _local.IncorporarReproceso(buffer, 2);
                 total += buffer.Count;
                 buffer.Clear();
             }
             total += _local.ReiniciarNoExitosos();
+
+            // Segunda prioridad: archivos devueltos desde Control Final con "Actualizar SMP"
+            foreach (var p in dal.ObtenerDevueltosActualizarSmp())
+            {
+                ct.ThrowIfCancellationRequested();
+                buffer.Add(p);
+                if (buffer.Count >= TamanoLoteLocal)
+                {
+                    _local.IncorporarReproceso(buffer, 1);
+                    total += buffer.Count;
+                    buffer.Clear();
+                    progreso?.Report($"Descargados {total:N0} registros (reproceso Actualizar SMP)...");
+                }
+            }
+            if (buffer.Count > 0)
+            {
+                _local.IncorporarReproceso(buffer, 1);
+                total += buffer.Count;
+                buffer.Clear();
+            }
 
             foreach (var p in dal.ObtenerPendientes())
             {
@@ -83,7 +103,7 @@ namespace IndexadorIA.Negocio
                     try
                     {
                         var resultado = await cliente.ConsultarAsync(p, ct);
-                        if (resultado.NuHttpStatus != 200)
+                        if (resultado.NuHttpStatus != 200 && resultado.NuHttpStatus != 400)
                         {
                             throw new InvalidOperationException(
                                 $"La API devolvio HTTP {resultado.NuHttpStatus} para el SMP {p.DsSmp}. " +

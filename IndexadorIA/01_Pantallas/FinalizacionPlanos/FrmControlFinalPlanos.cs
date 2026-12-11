@@ -44,6 +44,7 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
         private readonly Button btnAbrirPdf = new() { Text = "Abrir PDF original" };
         private readonly Button btnVerPagina = new() { Text = "Ver pagina" };
         private readonly Button btnCopiarSmp = new() { Text = "Copiar SMP" };
+        private readonly Button btnParcelasMultiples = new() { Text = "Parcelas Múltiples", Visible = false };
         private readonly Label lblTipoImagen = new() { AutoSize = true, Padding = new Padding(8, 7, 0, 0), ForeColor = Color.Gold };
         private readonly bool _sinImagenes;
         private HashSet<PaginaFinalDto> _repetidas = new();
@@ -93,6 +94,7 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             foreach (var b in new[] { btnGuardar, btnExpedienteMadre, btnSmpDireccionApi, btnNoEsPlano, btnCopiarHermanos, btnCopiarDirecciones, btnUnificar, btnZoomMas, btnZoomMenos, btnZoomAjustar, btnZoom100, btnAbrirPdf, btnVerPagina, btnCopiarSmp })
                 EstiloOscuro.Boton(b);            EstiloOscuro.Boton(btnActualizarSmp, Color.FromArgb(170, 110, 20));
             EstiloOscuro.Boton(btnFinalizar, EstiloOscuro.Verde);
+            EstiloOscuro.Boton(btnParcelasMultiples, EstiloOscuro.Verde);
             EstiloOscuro.Boton(btnCerrar, EstiloOscuro.Rojo);
 
             var barra = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6), BackColor = EstiloOscuro.Fondo, WrapContents = true };
@@ -180,6 +182,13 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             editor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             editor.Controls.Add(btnCopiarHermanos, 0, editor.RowCount - 1);
             editor.SetColumnSpan(btnCopiarHermanos, 2);
+            btnParcelasMultiples.Dock = DockStyle.Fill;
+            btnParcelasMultiples.AutoSize = false;
+            btnParcelasMultiples.Height = 32;
+            editor.RowCount++;
+            editor.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            editor.Controls.Add(btnParcelasMultiples, 0, editor.RowCount - 1);
+            editor.SetColumnSpan(btnParcelasMultiples, 2);
             btnGuardar.Dock = DockStyle.Fill;
             btnGuardar.AutoSize = false;
             btnGuardar.Height = 32;
@@ -284,6 +293,7 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             btnAbrirPdf.Click += (_, _) => AbrirPdfExterno();
             btnVerPagina.Click += (_, _) => { if (Actual != null) MostrarPdf(Actual); };
             btnCopiarSmp.Click += (_, _) => CopiarSmp();
+            btnParcelasMultiples.Click += (_, _) => ProcesarParcelasMultiples();
             dgv.CellFormatting += (_, e) =>
             {
                 if (e.RowIndex < 0 || e.RowIndex >= _paginas.Count) return;
@@ -499,6 +509,7 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
         private void ActualizarBotonHermanos()
         {
             btnCopiarHermanos.Visible = Actual?.CdEstadoControl == 1;
+            btnParcelasMultiples.Visible = Actual?.CdEstadoControl == 6;
         }
 
         private void CargarTipos(int? cdCategoria)
@@ -778,8 +789,13 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
                 return;
             }
             if (AdvertirEstadoUno(marcadas)) return;
-            if (marcadas.Select(Clave).Distinct().Count() > 1)
+            if (marcadas.Any(p => p.CdEstadoControl == 6))
             {
+                MessageBox.Show("No se pueden unificar paginas en estado 6 - Parcelas Multiples. Procese esas paginas con el boton 'Parcelas Múltiples'.",
+                    "Unificar Planos", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (marcadas.Select(Clave).Distinct().Count() > 1)            {
                 MessageBox.Show("No se pueden unificar: las paginas marcadas tienen distinta categoria, tipo, expediente, " +
                                 "seccion, manzana, parcela, direccion, numero de plano o condicion de legibilidad.\r\nCorrija los datos y reintente.",
                     "Unificar Planos", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -884,9 +900,15 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             dgv.EndEdit();
             if (_paginas.Count == 0) { Close(); return; }
             if (AdvertirEstadoUno(_paginas)) return;
+            if (_paginas.Any(p => p.CdEstadoControl == 6))
+            {
+                MessageBox.Show("Todavia hay paginas en estado 6 - Parcelas Multiples. Procesela con el boton 'Parcelas Múltiples' antes de finalizar.",
+                    "Finalizar Plano", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
 
             var r = MessageBox.Show(
-                $"Se generaran los PDF finales para las {_paginas.Count} paginas restantes (un archivo por cada registro de la grilla).\r\nÂ¿Continuar?",
+                $"Se generaran los PDF finales para las {_paginas.Count} paginas restantes (un archivo por cada registro de la grilla).\r\n¿Continuar?",
                 "Finalizar Plano", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (r != DialogResult.Yes) return;
 
@@ -970,6 +992,79 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
 
             foreach (var p in grupo) _paginas.Remove(p);
             return true;
+        }
+
+        private void ProcesarParcelasMultiples()
+        {
+            dgv.EndEdit();
+            var p = Actual;
+            if (p == null || p.CdEstadoControl != 6) return;
+            if (!p.CdCategoriaPlano.HasValue)
+            {
+                MessageBox.Show("Falta la categoria de plano.", "Atencion", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            List<SmpParcelaVigente> parcelas;
+            try
+            {
+                var v = SesionApi.ModoRemoto
+                    ? Remoto(a => a.ObtenerValidacionSmpFinalAsync(p.CdResultado))
+                    : _dal.ObtenerValidacionSmp(p.CdResultado);
+                parcelas = v?.Parcelas ?? new();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Error al leer resultado API: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            if (parcelas.Count == 0)
+            {
+                MessageBox.Show("No hay resultado de la API para esta pagina. Presione 'Actualizar SMP' para volver a procesarla.",
+                    "Parcelas Multiples", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            var r = MessageBox.Show($"Se generaran {parcelas.Count} PDF (uno por cada parcela de la API) a partir de la pagina {p.NuPagina}.\r\n¿Continuar?",
+                "Parcelas Multiples", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (r != DialogResult.Yes) return;
+            if (!Guardar()) return;
+
+            try
+            {
+                Cursor = Cursors.WaitCursor;
+                if (SesionApi.ModoRemoto)
+                {
+                    Remoto(a => a.ProcesarParcelasMultiplesFinalAsync(_lote.CdLoteFinal, _archivo.CdArchivo, p.CdArchivoPagina));
+                }
+                else
+                {
+                    if (!File.Exists(p.DsRutaPagina)) throw new FileNotFoundException($"No se encontro el PDF de la pagina {p.NuPagina}.");
+                    var res = FinalizadorPlanos.GenerarParcelasMultiples(_archivo.DsRutaCompleta, _archivo.DsNombreArchivo, p, parcelas);
+                    try
+                    {
+                        _dal.RegistrarFinalizacion(_lote.CdLoteFinal, _archivo.CdArchivo,
+                            res.Select(x => (p.CdArchivoPagina, x.NombreNuevo, x.Carpeta)).ToList(), false, SesionActual.UsuarioActual!.CdUsuario);
+                    }
+                    catch
+                    {
+                        foreach (var x in res) FinalizadorPlanos.Deshacer(x);
+                        throw;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"No se pudo procesar: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            finally
+            {
+                Cursor = Cursors.Default;
+            }
+
+            _paginas.Remove(p);
+            DespuesDeGenerar();
         }
 
         private void DespuesDeGenerar()

@@ -59,6 +59,52 @@ namespace IndexadorIA.Utilidades
             }
         }
 
+        /// <summary>
+        /// Parcelas multiples: genera un PDF (copia de la pagina) y una linea de CSV por cada parcela de la API.
+        /// Si algo falla deshace todo lo generado.
+        /// </summary>
+        public static List<ResultadoFinal> GenerarParcelasMultiples(string rutaArchivoOriginal, string nombreArchivoOriginal,
+            PaginaFinalDto pagina, IReadOnlyList<SmpParcelaVigente> parcelas)
+        {
+            var resultados = new List<ResultadoFinal>();
+            try
+            {
+                foreach (var parc in parcelas)
+                {
+                    var partes = (parc.DsSmp ?? string.Empty).Split('-', StringSplitOptions.TrimEntries);
+                    if (partes.Length != 3)
+                        throw new InvalidOperationException($"El SMP '{parc.DsSmp}' no tiene formato seccion-manzana-parcela.");
+
+                    var copia = new PaginaFinalDto
+                    {
+                        CdArchivoPagina = pagina.CdArchivoPagina,
+                        NuPagina = pagina.NuPagina,
+                        DsRutaPagina = pagina.DsRutaPagina,
+                        CdEstadoControl = pagina.CdEstadoControl,
+                        CdCategoriaPlano = pagina.CdCategoriaPlano,
+                        CdTipoPlano = pagina.CdTipoPlano,
+                        DsCategoria = pagina.DsCategoria,
+                        DsTipo = pagina.DsTipo,
+                        DsAcronimo = pagina.DsAcronimo,
+                        DsExpediente = pagina.DsExpediente,
+                        DsNumeroPlano = pagina.DsNumeroPlano,
+                        DsObservaciones = pagina.DsObservaciones,
+                        DsSeccion = partes[0],
+                        DsManzana = partes[1],
+                        DsParcela = partes[2],
+                        DsDireccion = (parc.DsDirecciones ?? string.Empty).Replace(" / ", " ").Trim()
+                    };
+                    resultados.Add(Generar(rutaArchivoOriginal, nombreArchivoOriginal, new[] { copia }));
+                }
+                return resultados;
+            }
+            catch
+            {
+                foreach (var r in resultados) Deshacer(r);
+                throw;
+            }
+        }
+
         /// <summary>Deshace un plano generado (borra el PDF y su ultima linea del CSV).</summary>
         public static void Deshacer(ResultadoFinal r)
         {

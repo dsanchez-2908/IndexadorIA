@@ -58,7 +58,7 @@ WHERE v.cdResultado IS NULL
 SELECT r.cdResultado, r.cdLote, r.cdArchivoPagina, r.dsSeccion, r.dsManzana, r.dsParcela
 FROM TD_SMP_VALIDACION v
 INNER JOIN TD_001_RESULTADO_IA r ON r.cdResultado = v.cdResultado
-WHERE v.nuHttpStatus IS NOT NULL AND v.nuHttpStatus <> 200", conexion)
+WHERE v.nuHttpStatus IS NOT NULL AND v.nuHttpStatus NOT IN (200, 400)", conexion)
             { CommandTimeout = 0 };
 
             using var rd = cmd.ExecuteReader();
@@ -76,13 +76,45 @@ WHERE v.nuHttpStatus IS NOT NULL AND v.nuHttpStatus <> 200", conexion)
             }
         }
 
-        /// <summary>Guarda (upsert por cdResultado) un lote de validaciones con sus parcelas en una transaccion.</summary>
+        /// <summary>
+        /// Registros sin validacion cuyo archivo original fue devuelto con "Actualizar SMP" (cdEstado = 3 en
+        /// TD_LOTE_FINAL_ARCHIVOS). Se reprocesan con prioridad alta, despues de los HTTP no exitosos.
+        /// </summary>
+        public IEnumerable<SmpPendiente> ObtenerDevueltosActualizarSmp()
+        {
+            using var conexion = new SqlConnection(_cadenaConexion);
+            conexion.Open();
+            using var cmd = new SqlCommand(@"
+SELECT r.cdResultado, r.cdLote, r.cdArchivoPagina, r.dsSeccion, r.dsManzana, r.dsParcela
+FROM TD_001_RESULTADO_IA r
+JOIN TD_ARCHIVOS_PAGINAS p ON p.cdArchivoPagina = r.cdArchivoPagina
+LEFT JOIN TD_SMP_VALIDACION v ON v.cdResultado = r.cdResultado
+WHERE v.cdResultado IS NULL
+  AND p.cdArchivoOriginal IN (SELECT cdArchivoOriginal FROM TD_LOTE_FINAL_ARCHIVOS WHERE cdEstado = 3)", conexion)
+            { CommandTimeout = 0 };
+
+            using var rd = cmd.ExecuteReader();
+            while (rd.Read())
+            {
+                yield return new SmpPendiente
+                {
+                    CdResultado = rd.GetInt32(0),
+                    CdLote = rd.IsDBNull(1) ? null : rd.GetInt32(1),
+                    CdArchivoPagina = rd.IsDBNull(2) ? null : rd.GetInt32(2),
+                    DsSeccion = rd.IsDBNull(3) ? null : rd.GetString(3),
+                    DsManzana = rd.IsDBNull(4) ? null : rd.GetString(4),
+                    DsParcela = rd.IsDBNull(5) ? null : rd.GetString(5)
+                };
+            }
+        }
+
+        /// <summary>Guarda (upsert por cdResultado) un lote de validaciones con sus parcelas en una transaccion. Solo admite HTTP 200 o 400.</summary>
         public void Guardar(IEnumerable<SmpValidacion> validaciones)
         {
             var lista = validaciones.ToList();
-            var invalido = lista.FirstOrDefault(v => v.NuHttpStatus.HasValue && v.NuHttpStatus.Value != 200);
+            var invalido = lista.FirstOrDefault(v => v.NuHttpStatus.HasValue && v.NuHttpStatus.Value != 200 && v.NuHttpStatus.Value != 400);
             if (invalido != null)
-                throw new InvalidOperationException($"No se guarda en TD_SMP_VALIDACION un resultado con nuHttpStatus={invalido.NuHttpStatus} (cdResultado {invalido.CdResultado}). Solo se admite 200.");
+                throw new InvalidOperationException($"No se guarda en TD_SMP_VALIDACION un resultado con nuHttpStatus={invalido.NuHttpStatus} (cdResultado {invalido.CdResultado}). Solo se admite 200 o 400.");
 
             using var conexion = new SqlConnection(_cadenaConexion);
             conexion.Open();

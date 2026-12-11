@@ -305,6 +305,9 @@ namespace IndexadorIA.Negocio.Api
             return r != null && r.TryGetValue("nombreNuevo", out var n) ? n : string.Empty;
         }
 
+        public Task ProcesarParcelasMultiplesFinalAsync(int cdLoteFinal, int cdArchivo, int cdArchivoPagina) =>
+            EnviarFinalAsync(HttpMethod.Post, $"api/lotes-finales/{cdLoteFinal}/archivos/{cdArchivo}/paginas/{cdArchivoPagina}/parcelas-multiples");
+
         public Task DevolverParaSmpFinalAsync(int cdLoteFinal, int cdArchivo) =>
             EnviarFinalAsync(HttpMethod.Put, $"api/lotes-finales/{cdLoteFinal}/archivos/{cdArchivo}/devolver-smp");
 

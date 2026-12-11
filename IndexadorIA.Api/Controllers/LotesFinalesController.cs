@@ -166,6 +166,38 @@ namespace IndexadorIA.Api.Controllers
             return Ok(new FinalizarPlanoFinalResponse { NombreNuevo = res.NombreNuevo });
         }
 
+        /// <summary>Parcelas multiples: genera un PDF + linea CSV por cada parcela de la API para la pagina indicada.</summary>
+        [HttpPost("{cdLoteFinal:int}/archivos/{cdArchivo:int}/paginas/{cdArchivoPagina:int}/parcelas-multiples")]
+        public IActionResult ProcesarParcelasMultiples(int cdLoteFinal, int cdArchivo, int cdArchivoPagina)
+        {
+            if (!PuedeOperarLote(cdLoteFinal)) return Forbid();
+            var original = _dal.ObtenerArchivosDeLote(cdLoteFinal).FirstOrDefault(a => a.CdArchivo == cdArchivo);
+            if (original == null) return NotFound(new { mensaje = "Archivo no encontrado en el lote" });
+            var pagina = _dal.ObtenerPaginas(cdArchivo).FirstOrDefault(p => p.CdArchivoPagina == cdArchivoPagina);
+            if (pagina == null) return BadRequest(new { mensaje = "La pagina no existe o ya fue finalizada." });
+            if (pagina.CdEstadoControl != 6) return BadRequest(new { mensaje = "La pagina no esta en estado Parcelas Multiples." });
+            if (!pagina.CdCategoriaPlano.HasValue) return BadRequest(new { mensaje = "Falta la categoria de plano." });
+            if (!System.IO.File.Exists(pagina.DsRutaPagina)) return BadRequest(new { mensaje = $"No se encontro el PDF de la pagina {pagina.NuPagina}." });
+
+            var parcelas = _dal.ObtenerValidacionSmp(pagina.CdResultado)?.Parcelas;
+            if (parcelas == null || parcelas.Count == 0)
+                return BadRequest(new { mensaje = "No hay resultado de la API para esta pagina. Use Actualizar SMP." });
+
+            List<FinalizadorPlanos.ResultadoFinal> res = new();
+            try
+            {
+                res = FinalizadorPlanos.GenerarParcelasMultiples(ResolverRutaFisica(original.DsRutaCompleta), original.DsNombreArchivo, pagina, parcelas);
+                _dal.RegistrarFinalizacion(cdLoteFinal, cdArchivo,
+                    res.Select(r => (cdArchivoPagina, r.NombreNuevo, RestaurarRutaGuardada(r.Carpeta))).ToList(), false, CdUsuarioActual);
+            }
+            catch (Exception ex)
+            {
+                foreach (var r in res) FinalizadorPlanos.Deshacer(r);
+                return BadRequest(new { mensaje = ex.Message });
+            }
+            return Ok(new { cantidad = res.Count });
+        }
+
         [HttpPut("{cdLoteFinal:int}/archivos/{cdArchivo:int}/devolver-smp")]
         public IActionResult DevolverParaSmp(int cdLoteFinal, int cdArchivo)
         {
