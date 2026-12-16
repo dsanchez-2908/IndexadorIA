@@ -27,6 +27,11 @@ namespace IndexadorIA.Api.Controllers
         public int CdUsuarioNuevo { get; set; }
     }
 
+    public class ReubicarPendientesRequest
+    {
+        public int Cantidad { get; set; }
+    }
+
     /// <summary>
     /// Endpoints remotos de Finalizacion de Planos: Control Final (FrmControlFinal*)
     /// y Monitor de Lotes Finales (FrmMonitorLotesFinales*).
@@ -177,6 +182,7 @@ namespace IndexadorIA.Api.Controllers
             if (pagina == null) return BadRequest(new { mensaje = "La pagina no existe o ya fue finalizada." });
             if (pagina.CdEstadoControl != 6) return BadRequest(new { mensaje = "La pagina no esta en estado Parcelas Multiples." });
             if (!pagina.CdCategoriaPlano.HasValue) return BadRequest(new { mensaje = "Falta la categoria de plano." });
+            pagina.DsRutaPagina = ResolverRutaFisica(pagina.DsRutaPagina);
             if (!System.IO.File.Exists(pagina.DsRutaPagina)) return BadRequest(new { mensaje = $"No se encontro el PDF de la pagina {pagina.NuPagina}." });
 
             var parcelas = _dal.ObtenerValidacionSmp(pagina.CdResultado)?.Parcelas;
@@ -250,6 +256,22 @@ namespace IndexadorIA.Api.Controllers
             if (!EsAdmin) return Forbid();
             int n = _dal.Reasignar(request.CdLotes, request.CdUsuarioNuevo);
             return Ok(new { cantidad = n });
+        }
+
+        /// <summary>Mueve N archivos pendientes del lote a un lote nuevo asignado al Admin (cdUsuario = 1).</summary>
+        [HttpPost("monitor/lotes/{cdLoteFinal:int}/reubicar-pendientes")]
+        public IActionResult ReubicarPendientes(int cdLoteFinal, [FromBody] ReubicarPendientesRequest request)
+        {
+            if (!EsAdmin) return Forbid();
+            try
+            {
+                int cdLoteNuevo = _dal.ReubicarPendientes(cdLoteFinal, request.Cantidad, CdUsuarioActual);
+                return Ok(new { cdLoteFinal = cdLoteNuevo });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { mensaje = ex.Message });
+            }
         }
     }
 }

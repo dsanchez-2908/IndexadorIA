@@ -99,7 +99,7 @@ ORDER BY l.cdLoteFinal DESC";
             return lista;
         }
 
-        /// <summary>Reasigna
+        /// <summary>Reasigna los lotes asignados (no finalizados) a otro usuario.</summary>
         public int Reasignar(IReadOnlyCollection<int> cdLotes, int cdUsuarioNuevo)
         {
             int total = 0;
@@ -117,6 +117,89 @@ WHERE cdLoteFinal = @l AND cdEstadoLote = 1 AND cdUsuarioAsignado <> @n", cn, tx
             }
             tx.Commit();
             return total;
+        }
+
+        /// <summary>Usuario (Admin) al que se asignan los lotes creados al reubicar pendientes.</summary>
+        public const int CdUsuarioReubicacion = 1;
+
+        /// <summary>
+        /// Mueve <paramref name="cantidad"/> archivos PENDIENTES del lote origen a un lote nuevo asignado al usuario Admin.
+        /// Prioriza los archivos sin planos finalizados. Si el origen queda sin pendientes se finaliza. Devuelve el cdLoteFinal nuevo.
+        /// </summary>
+        public int ReubicarPendientes(int cdLoteOrigen, int cantidad, int cdUsuarioAlta)
+        {
+            if (cantidad <= 0) throw new InvalidOperationException("La cantidad a reubicar debe ser mayor a cero.");
+
+            using var cn = new SqlConnection(_cadenaConexion);
+            cn.Open();
+            using var tx = cn.BeginTransaction();
+
+            using (var cmd = new SqlCommand(@"
+SELECT cdEstadoLote FROM TD_LOTE_FINAL WITH (UPDLOCK, HOLDLOCK) WHERE cdLoteFinal = @l", cn, tx))
+            {
+                cmd.Parameters.AddWithValue("@l", cdLoteOrigen);
+                using var rd = cmd.ExecuteReader();
+                if (!rd.Read()) throw new InvalidOperationException("El lote no existe.");
+                if (rd.GetInt32(0) != 1) throw new InvalidOperationException("Solo se pueden reubicar pendientes de lotes en estado Asignado.");
+            }
+
+            int pendientes;
+            using (var cmd = new SqlCommand("SELECT COUNT(*) FROM TD_LOTE_FINAL_ARCHIVOS WHERE cdLoteFinal = @l AND cdEstado = 1", cn, tx))
+            {
+                cmd.Parameters.AddWithValue("@l", cdLoteOrigen);
+                pendientes = Convert.ToInt32(cmd.ExecuteScalar());
+            }
+            if (cantidad > pendientes)
+                throw new InvalidOperationException($"El lote tiene {pendientes} archivo(s) pendiente(s); no se pueden reubicar {cantidad}.");
+
+            string nombreNuevo = $"REUBICADO_L{cdLoteOrigen}_{DateTime.Now:yyyyMMdd_HHmmss}";
+            int cdLoteNuevo;
+            using (var cmd = new SqlCommand(@"
+INSERT INTO TD_LOTE_FINAL (dsNombreLote, cdUsuarioAsignado, cdUsuarioAlta, cdEstadoLote, nuCantidadArchivos, feUltimoCambio)
+VALUES (@n, @u, @alta, 1, @c, GETDATE());
+SELECT CAST(SCOPE_IDENTITY() AS INT);", cn, tx))
+            {
+                cmd.Parameters.AddWithValue("@n", nombreNuevo);
+                cmd.Parameters.AddWithValue("@u", CdUsuarioReubicacion);
+                cmd.Parameters.AddWithValue("@alta", cdUsuarioAlta);
+                cmd.Parameters.AddWithValue("@c", cantidad);
+                cdLoteNuevo = Convert.ToInt32(cmd.ExecuteScalar());
+            }
+
+            int movidos;
+            using (var cmd = new SqlCommand(@"
+;WITH sel AS (
+    SELECT TOP (@c) a.cdLoteFinalArchivo
+    FROM TD_LOTE_FINAL_ARCHIVOS a
+    WHERE a.cdLoteFinal = @origen AND a.cdEstado = 1
+    ORDER BY CASE WHEN EXISTS (SELECT 1 FROM TD_ARCHIVOS_PAGINAS p
+                               JOIN TD_LOTE_FINAL_PAGINAS f ON f.cdArchivoPagina = p.cdArchivoPagina
+                               WHERE p.cdArchivoOriginal = a.cdArchivoOriginal) THEN 1 ELSE 0 END,
+             a.cdLoteFinalArchivo)
+UPDATE a SET a.cdLoteFinal = @nuevo, a.feUltimoCambio = GETDATE()
+FROM TD_LOTE_FINAL_ARCHIVOS a
+JOIN sel ON sel.cdLoteFinalArchivo = a.cdLoteFinalArchivo", cn, tx))
+            {
+                cmd.Parameters.AddWithValue("@c", cantidad);
+                cmd.Parameters.AddWithValue("@origen", cdLoteOrigen);
+                cmd.Parameters.AddWithValue("@nuevo", cdLoteNuevo);
+                movidos = cmd.ExecuteNonQuery();
+            }
+            if (movidos != cantidad)
+                throw new InvalidOperationException($"No se pudieron reubicar los archivos (movidos {movidos} de {cantidad}). No se realizaron cambios.");
+
+            using (var cmd = new SqlCommand(@"
+UPDATE TD_LOTE_FINAL
+SET nuCantidadArchivos = (SELECT COUNT(*) FROM TD_LOTE_FINAL_ARCHIVOS WHERE cdLoteFinal = @l), feUltimoCambio = GETDATE()
+WHERE cdLoteFinal = @l", cn, tx))
+            {
+                cmd.Parameters.AddWithValue("@l", cdLoteOrigen);
+                cmd.ExecuteNonQuery();
+            }
+            FinalizarLoteSiCorresponde(cn, tx, cdLoteOrigen);
+
+            tx.Commit();
+            return cdLoteNuevo;
         }
 
         public List<LoteFinalDto> ObtenerLotesDeUsuario(int cdUsuario)

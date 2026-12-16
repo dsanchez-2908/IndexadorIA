@@ -326,6 +326,18 @@ namespace IndexadorIA.Negocio.Api
         public Task ReasignarLotesFinalesAsync(IEnumerable<int> cdLotes, int cdUsuarioNuevo) =>
             EnviarFinalAsync(HttpMethod.Put, "api/lotes-finales/monitor/reasignar", new { CdLotes = cdLotes.ToList(), CdUsuarioNuevo = cdUsuarioNuevo });
 
+        /// <summary>Reubica N archivos pendientes del lote en un lote nuevo asignado al Admin. Devuelve el cdLoteFinal nuevo.</summary>
+        public async Task<int> ReubicarPendientesFinalAsync(int cdLoteFinal, int cantidad)
+        {
+            AplicarToken();
+            HttpResponseMessage respuesta = await _httpClient.PostAsJsonAsync(
+                $"api/lotes-finales/monitor/lotes/{cdLoteFinal}/reubicar-pendientes", new { Cantidad = cantidad }).ConfigureAwait(false);
+            if (!respuesta.IsSuccessStatusCode)
+                throw new ApiException(await ObtenerMensajeErrorAsync(respuesta).ConfigureAwait(false));
+            var r = await respuesta.Content.ReadFromJsonAsync<Dictionary<string, int>>().ConfigureAwait(false);
+            return r != null && r.TryGetValue("cdLoteFinal", out var cd) ? cd : 0;
+        }
+
         #endregion
 
         /// <summary>

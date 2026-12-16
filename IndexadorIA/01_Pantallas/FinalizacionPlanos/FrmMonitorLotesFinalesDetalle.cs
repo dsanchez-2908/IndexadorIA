@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using IndexadorIA.Datos;
 using IndexadorIA.Entidades;
+using IndexadorIA.Negocio;
 
 namespace IndexadorIA.Pantallas.FinalizacionPlanos
 {
@@ -33,6 +34,8 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
         private readonly Button btnSelTodo = new() { Text = "Seleccionar Todo" };
         private readonly Button btnDeselTodo = new() { Text = "Deseleccionar Todo" };
         private readonly Button btnReasignar = new() { Text = "Reasignar" };
+        private readonly Button btnReubicar = new() { Text = "Reubicar Pendientes" };
+        private readonly NumericUpDown nudCantidad = new() { Minimum = 1, Maximum = 1000000, Value = 1, Width = 80, ThousandsSeparator = true };
         private readonly Button btnVerArchivos = new() { Text = "Ver Archivos" };
         private readonly Button btnCerrar = new() { Text = "Cerrar" };
         private readonly CheckBox chkSoloAsignados = new() { Text = "Solo asignados", Checked = true, AutoSize = true, Padding = new Padding(10, 6, 0, 0) };
@@ -68,9 +71,10 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             dgv.Columns.Add(Col(nameof(FilaLote.NuPaginasFinalizadas), "Planos Finalizados"));
             dgv.Columns.Add(Col(nameof(FilaLote.FeAlta), "Fecha alta"));
 
-            foreach (var b in new[] { btnSelTodo, btnDeselTodo, btnVerArchivos, btnReasignar }) EstiloOscuro.Boton(b);
+            foreach (var b in new[] { btnSelTodo, btnDeselTodo, btnVerArchivos, btnReasignar, btnReubicar }) EstiloOscuro.Boton(b);
             EstiloOscuro.Boton(btnCerrar, EstiloOscuro.Rojo);
             EstiloOscuro.Campo(cboUsuarios);
+            EstiloOscuro.Campo(nudCantidad);
             chkSoloAsignados.ForeColor = Color.White;
 
             var barra = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(8), BackColor = EstiloOscuro.Fondo };
@@ -78,7 +82,9 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             {
                 btnSelTodo, btnDeselTodo, chkSoloAsignados, btnVerArchivos,
                 new Label { Text = "Reasignar a:", AutoSize = true, Padding = new Padding(15, 8, 0, 0), ForeColor = Color.White },
-                cboUsuarios, btnReasignar, btnCerrar, lblTotal
+                cboUsuarios, btnReasignar,
+                new Label { Text = "Cantidad Archivos a reubicar:", AutoSize = true, Padding = new Padding(15, 8, 0, 0), ForeColor = Color.White },
+                nudCantidad, btnReubicar, btnCerrar, lblTotal
             });
 
             Controls.Add(dgv);
@@ -91,6 +97,7 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             btnDeselTodo.Click += (_, _) => Marcar(false);
             btnVerArchivos.Click += (_, _) => VerArchivos();
             btnReasignar.Click += (_, _) => Reasignar();
+            btnReubicar.Click += (_, _) => ReubicarPendientes();
             btnCerrar.Click += (_, _) => Close();
             chkSoloAsignados.CheckedChanged += (_, _) => Cargar();
             Load += (_, _) => { CargarUsuarios(); Cargar(); };
@@ -151,6 +158,51 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             }
             using var frm = new FrmMonitorLoteFinalArchivos(fila.Lote);
             frm.ShowDialog(this);
+        }
+
+        private void ReubicarPendientes()
+        {
+            dgv.EndEdit();
+            if (dgv.CurrentRow?.DataBoundItem is not FilaLote fila)
+            {
+                MessageBox.Show("Seleccione un lote de la grilla.", "Atencion", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (fila.Lote.CdEstadoLote != 1)
+            {
+                MessageBox.Show("Solo se pueden reubicar pendientes de lotes en estado Asignado.", "Atencion", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            int cantidad = (int)nudCantidad.Value;
+            if (cantidad > fila.NuPendientes)
+            {
+                MessageBox.Show($"El lote tiene {fila.NuPendientes} archivo(s) pendiente(s); no se pueden reubicar {cantidad}.", "Atencion", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            var r = MessageBox.Show(
+                $"Se reubicaran {cantidad} archivo(s) pendiente(s) del lote '{fila.DsNombreLote}' en un lote nuevo asignado al usuario Admin.\r\nAl lote le quedaran {fila.NuPendientes - cantidad} pendiente(s).\r\n¿Continuar?",
+                "Reubicar Pendientes", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (r != DialogResult.Yes) return;
+
+            try
+            {
+                Cursor = Cursors.WaitCursor;
+                int cdOrigen = fila.Lote.CdLoteFinal;
+                int cdNuevo = SesionApi.ModoRemoto
+                    ? Task.Run(() => new IndexadorIA.Negocio.Api.ApiClienteServicio().ReubicarPendientesFinalAsync(cdOrigen, cantidad)).GetAwaiter().GetResult()
+                    : _dal.ReubicarPendientes(cdOrigen, cantidad, SesionActual.UsuarioActual!.CdUsuario);
+                MessageBox.Show($"Se reubicaron {cantidad} archivo(s) en el nuevo lote {cdNuevo}, asignado al usuario Admin.", "Listo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Cargar();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Error al reubicar pendientes: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                Cursor = Cursors.Default;
+            }
         }
 
         private void Reasignar()
