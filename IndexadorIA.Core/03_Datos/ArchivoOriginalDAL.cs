@@ -20,8 +20,29 @@ namespace IndexadorIA.Datos
             {
                 conexion.Open();
 
+                // Rutas ya registradas: evita duplicar originales al reingresar una carpeta
+                var rutasExistentes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                using (var comandoRutas = new SqlCommand("SELECT dsRutaCompleta FROM TD_ARCHIVOS_ORIGINAL", conexion))
+                {
+                    comandoRutas.CommandTimeout = 300;
+                    using (var lector = comandoRutas.ExecuteReader())
+                    {
+                        while (lector.Read())
+                        {
+                            rutasExistentes.Add(lector.GetString(0));
+                        }
+                    }
+                }
+
                 foreach (var archivo in archivos)
                 {
+                    // Nunca se ingresan como originales las salidas del sistema ni las rutas ya registradas
+                    if (IndexadorIA.Utilidades.ProcesamientoArchivos.EsRutaDeProceso(archivo.DsRutaCompleta)
+                        || !rutasExistentes.Add(archivo.DsRutaCompleta))
+                    {
+                        continue;
+                    }
+
                     var comando = new SqlCommand(
                         @"INSERT INTO TD_ARCHIVOS_ORIGINAL 
                           (cdProyecto, dsNombreArchivo, dsExtension, dsRutaCompleta, dsNombreUltimaCarpeta,

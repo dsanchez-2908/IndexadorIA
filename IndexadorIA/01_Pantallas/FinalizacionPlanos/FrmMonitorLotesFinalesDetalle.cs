@@ -97,7 +97,7 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             btnDeselTodo.Click += (_, _) => Marcar(false);
             btnVerArchivos.Click += (_, _) => VerArchivos();
             btnReasignar.Click += (_, _) => Reasignar();
-            btnReubicar.Click += (_, _) => ReubicarPendientes();
+            btnReubicar.Click += async (_, _) => await ReubicarPendientesAsync();
             btnCerrar.Click += (_, _) => Close();
             chkSoloAsignados.CheckedChanged += (_, _) => Cargar();
             Load += (_, _) => { CargarUsuarios(); Cargar(); };
@@ -160,7 +160,7 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             frm.ShowDialog(this);
         }
 
-        private void ReubicarPendientes()
+        private async Task ReubicarPendientesAsync()
         {
             dgv.EndEdit();
             if (dgv.CurrentRow?.DataBoundItem is not FilaLote fila)
@@ -188,10 +188,12 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             try
             {
                 Cursor = Cursors.WaitCursor;
+                btnReubicar.Enabled = false;
                 int cdOrigen = fila.Lote.CdLoteFinal;
+                int cdUsuarioAlta = SesionActual.UsuarioActual!.CdUsuario;
                 int cdNuevo = SesionApi.ModoRemoto
-                    ? Task.Run(() => new IndexadorIA.Negocio.Api.ApiClienteServicio().ReubicarPendientesFinalAsync(cdOrigen, cantidad)).GetAwaiter().GetResult()
-                    : _dal.ReubicarPendientes(cdOrigen, cantidad, SesionActual.UsuarioActual!.CdUsuario);
+                    ? await new IndexadorIA.Negocio.Api.ApiClienteServicio().ReubicarPendientesFinalAsync(cdOrigen, cantidad)
+                    : await Task.Run(() => _dal.ReubicarPendientes(cdOrigen, cantidad, cdUsuarioAlta));
                 MessageBox.Show($"Se reubicaron {cantidad} archivo(s) en el nuevo lote {cdNuevo}, asignado al usuario Admin.", "Listo", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 Cargar();
             }
@@ -201,6 +203,7 @@ namespace IndexadorIA.Pantallas.FinalizacionPlanos
             }
             finally
             {
+                btnReubicar.Enabled = true;
                 Cursor = Cursors.Default;
             }
         }

@@ -18,6 +18,31 @@ namespace IndexadorIA.Utilidades
             public string? Error { get; set; }
         }
 
+        // Carpetas generadas por el propio sistema (páginas separadas y salidas finales): nunca son archivos originales.
+        private static readonly HashSet<string> CarpetasDeProceso = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Planos Originales",
+            "Planos Procesados",
+            "Planos ILEGIBLES",
+            "Planos Procesados FINAL",
+            "Planos ILEGIBLES FINAL"
+        };
+
+        /// <summary>
+        /// Indica si la ruta del archivo está dentro de una carpeta generada por el sistema.
+        /// </summary>
+        public static bool EsRutaDeProceso(string rutaArchivo)
+        {
+            var carpeta = Path.GetDirectoryName(rutaArchivo);
+            if (string.IsNullOrEmpty(carpeta))
+            {
+                return false;
+            }
+
+            return carpeta.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries)
+                .Any(segmento => CarpetasDeProceso.Contains(segmento));
+        }
+
         public static List<ResultadoArchivo> BuscarArchivos(string rutaOrigen, bool incluirSubcarpetas, IProgress<string>? progreso = null)
         {
             var resultados = new List<ResultadoArchivo>();
@@ -29,6 +54,14 @@ namespace IndexadorIA.Utilidades
                 var archivos = Directory.GetFiles(rutaOrigen, "*.*", opcionBusqueda)
                     .Where(f => extensionesValidas.Contains(Path.GetExtension(f).ToLower()))
                     .ToList();
+
+                int totalEncontrados = archivos.Count;
+                archivos = archivos.Where(f => !EsRutaDeProceso(f)).ToList();
+                int excluidos = totalEncontrados - archivos.Count;
+                if (excluidos > 0)
+                {
+                    progreso?.Report($"Se omitieron {excluidos} archivos ubicados en carpetas de proceso (Planos Originales / Procesados / ILEGIBLES).");
+                }
 
                 progreso?.Report($"Se encontraron {archivos.Count} archivos. Procesando...");
 

@@ -122,6 +122,9 @@ WHERE cdLoteFinal = @l AND cdEstadoLote = 1 AND cdUsuarioAsignado <> @n", cn, tx
         /// <summary>Usuario (Admin) al que se asignan los lotes creados al reubicar pendientes.</summary>
         public const int CdUsuarioReubicacion = 1;
 
+        /// <summary>Timeout (segundos) de la reubicacion: en produccion con miles de archivos supera los 30 s por defecto.</summary>
+        private const int TimeoutReubicacionSegundos = 900;
+
         /// <summary>
         /// Mueve <paramref name="cantidad"/> archivos PENDIENTES del lote origen a un lote nuevo asignado al usuario Admin.
         /// Prioriza los archivos sin planos finalizados. Si el origen queda sin pendientes se finaliza. Devuelve el cdLoteFinal nuevo.
@@ -135,7 +138,7 @@ WHERE cdLoteFinal = @l AND cdEstadoLote = 1 AND cdUsuarioAsignado <> @n", cn, tx
             using var tx = cn.BeginTransaction();
 
             using (var cmd = new SqlCommand(@"
-SELECT cdEstadoLote FROM TD_LOTE_FINAL WITH (UPDLOCK, HOLDLOCK) WHERE cdLoteFinal = @l", cn, tx))
+SELECT cdEstadoLote FROM TD_LOTE_FINAL WITH (UPDLOCK, HOLDLOCK) WHERE cdLoteFinal = @l", cn, tx) { CommandTimeout = TimeoutReubicacionSegundos })
             {
                 cmd.Parameters.AddWithValue("@l", cdLoteOrigen);
                 using var rd = cmd.ExecuteReader();
@@ -144,7 +147,7 @@ SELECT cdEstadoLote FROM TD_LOTE_FINAL WITH (UPDLOCK, HOLDLOCK) WHERE cdLoteFina
             }
 
             int pendientes;
-            using (var cmd = new SqlCommand("SELECT COUNT(*) FROM TD_LOTE_FINAL_ARCHIVOS WHERE cdLoteFinal = @l AND cdEstado = 1", cn, tx))
+            using (var cmd = new SqlCommand("SELECT COUNT(*) FROM TD_LOTE_FINAL_ARCHIVOS WHERE cdLoteFinal = @l AND cdEstado = 1", cn, tx) { CommandTimeout = TimeoutReubicacionSegundos })
             {
                 cmd.Parameters.AddWithValue("@l", cdLoteOrigen);
                 pendientes = Convert.ToInt32(cmd.ExecuteScalar());
@@ -157,7 +160,7 @@ SELECT cdEstadoLote FROM TD_LOTE_FINAL WITH (UPDLOCK, HOLDLOCK) WHERE cdLoteFina
             using (var cmd = new SqlCommand(@"
 INSERT INTO TD_LOTE_FINAL (dsNombreLote, cdUsuarioAsignado, cdUsuarioAlta, cdEstadoLote, nuCantidadArchivos, feUltimoCambio)
 VALUES (@n, @u, @alta, 1, @c, GETDATE());
-SELECT CAST(SCOPE_IDENTITY() AS INT);", cn, tx))
+SELECT CAST(SCOPE_IDENTITY() AS INT);", cn, tx) { CommandTimeout = TimeoutReubicacionSegundos })
             {
                 cmd.Parameters.AddWithValue("@n", nombreNuevo);
                 cmd.Parameters.AddWithValue("@u", CdUsuarioReubicacion);
@@ -166,24 +169,31 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);", cn, tx))
                 cdLoteNuevo = Convert.ToInt32(cmd.ExecuteScalar());
             }
 
+            // Se seleccionan primero los ids en una tabla temporal y luego se actualiza por clave primaria,
+            // evitando evaluar el ORDER BY correlacionado dentro del mismo plan del UPDATE.
             int movidos;
             using (var cmd = new SqlCommand(@"
-;WITH sel AS (
-    SELECT TOP (@c) a.cdLoteFinalArchivo
-    FROM TD_LOTE_FINAL_ARCHIVOS a
-    WHERE a.cdLoteFinal = @origen AND a.cdEstado = 1
-    ORDER BY CASE WHEN EXISTS (SELECT 1 FROM TD_ARCHIVOS_PAGINAS p
-                               JOIN TD_LOTE_FINAL_PAGINAS f ON f.cdArchivoPagina = p.cdArchivoPagina
-                               WHERE p.cdArchivoOriginal = a.cdArchivoOriginal) THEN 1 ELSE 0 END,
-             a.cdLoteFinalArchivo)
+CREATE TABLE #sel (cdLoteFinalArchivo INT NOT NULL PRIMARY KEY);
+INSERT INTO #sel (cdLoteFinalArchivo)
+SELECT TOP (@c) a.cdLoteFinalArchivo
+FROM TD_LOTE_FINAL_ARCHIVOS a
+WHERE a.cdLoteFinal = @origen AND a.cdEstado = 1
+ORDER BY CASE WHEN EXISTS (SELECT 1 FROM TD_ARCHIVOS_PAGINAS p
+                           JOIN TD_LOTE_FINAL_PAGINAS f ON f.cdArchivoPagina = p.cdArchivoPagina
+                           WHERE p.cdArchivoOriginal = a.cdArchivoOriginal) THEN 1 ELSE 0 END,
+         a.cdLoteFinalArchivo;
+
 UPDATE a SET a.cdLoteFinal = @nuevo, a.feUltimoCambio = GETDATE()
 FROM TD_LOTE_FINAL_ARCHIVOS a
-JOIN sel ON sel.cdLoteFinalArchivo = a.cdLoteFinalArchivo", cn, tx))
+JOIN #sel s ON s.cdLoteFinalArchivo = a.cdLoteFinalArchivo;
+DECLARE @n INT = @@ROWCOUNT;
+DROP TABLE #sel;
+SELECT @n;", cn, tx) { CommandTimeout = TimeoutReubicacionSegundos })
             {
                 cmd.Parameters.AddWithValue("@c", cantidad);
                 cmd.Parameters.AddWithValue("@origen", cdLoteOrigen);
                 cmd.Parameters.AddWithValue("@nuevo", cdLoteNuevo);
-                movidos = cmd.ExecuteNonQuery();
+                movidos = Convert.ToInt32(cmd.ExecuteScalar());
             }
             if (movidos != cantidad)
                 throw new InvalidOperationException($"No se pudieron reubicar los archivos (movidos {movidos} de {cantidad}). No se realizaron cambios.");
@@ -191,12 +201,12 @@ JOIN sel ON sel.cdLoteFinalArchivo = a.cdLoteFinalArchivo", cn, tx))
             using (var cmd = new SqlCommand(@"
 UPDATE TD_LOTE_FINAL
 SET nuCantidadArchivos = (SELECT COUNT(*) FROM TD_LOTE_FINAL_ARCHIVOS WHERE cdLoteFinal = @l), feUltimoCambio = GETDATE()
-WHERE cdLoteFinal = @l", cn, tx))
+WHERE cdLoteFinal = @l", cn, tx) { CommandTimeout = TimeoutReubicacionSegundos })
             {
                 cmd.Parameters.AddWithValue("@l", cdLoteOrigen);
                 cmd.ExecuteNonQuery();
             }
-            FinalizarLoteSiCorresponde(cn, tx, cdLoteOrigen);
+            FinalizarLoteSiCorresponde(cn, tx, cdLoteOrigen, TimeoutReubicacionSegundos);
 
             tx.Commit();
             return cdLoteNuevo;
@@ -501,12 +511,12 @@ WHERE cdLoteFinal = @l AND cdArchivoOriginal = @a AND cdEstado = 1", cn, tx))
             tx.Commit();
         }
 
-        private static void FinalizarLoteSiCorresponde(SqlConnection cn, SqlTransaction tx, int cdLoteFinal)
+        private static void FinalizarLoteSiCorresponde(SqlConnection cn, SqlTransaction tx, int cdLoteFinal, int timeoutSegundos = 30)
         {
             using var cmd = new SqlCommand(@"
 UPDATE TD_LOTE_FINAL SET cdEstadoLote = 2, feFinalizacion = GETDATE(), feUltimoCambio = GETDATE()
 WHERE cdLoteFinal = @l AND cdEstadoLote = 1
-  AND NOT EXISTS (SELECT 1 FROM TD_LOTE_FINAL_ARCHIVOS WHERE cdLoteFinal = @l AND cdEstado = 1)", cn, tx);
+  AND NOT EXISTS (SELECT 1 FROM TD_LOTE_FINAL_ARCHIVOS WHERE cdLoteFinal = @l AND cdEstado = 1)", cn, tx) { CommandTimeout = timeoutSegundos };
             cmd.Parameters.AddWithValue("@l", cdLoteFinal);
             cmd.ExecuteNonQuery();
         }

@@ -1,0 +1,1 @@
+Server=SQLPROD01;Database=INDEXADOR-IA;User Id=indexador-ia_ctrl;Password=*In4F@2849VV-DN#;TrustServerCertificate=True;

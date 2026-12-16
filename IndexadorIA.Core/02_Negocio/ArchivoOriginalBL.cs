@@ -22,7 +22,11 @@ namespace IndexadorIA.Negocio
             try
             {
                 int insertados = _archivoDAL.InsertarLote(archivos);
-                return (true, $"Se guardaron {insertados} archivos exitosamente.", insertados);
+                int omitidos = archivos.Count - insertados;
+                string detalle = omitidos > 0
+                    ? $" Se omitieron {omitidos} archivos ya registrados o ubicados en carpetas de proceso."
+                    : string.Empty;
+                return (true, $"Se guardaron {insertados} archivos exitosamente.{detalle}", insertados);
             }
             catch (Exception ex)
             {
